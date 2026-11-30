@@ -185,6 +185,7 @@ struct CinemaLine: View {
 // MARK: Programme d’un cinéma
 struct Programmation: View {
     let cinema: Cinema
+    var maj = 0
     @Environment(Store.self) private var store
     @State private var day = Jour.cine(.now)
     @State private var ver = ""
@@ -228,7 +229,7 @@ struct Programmation: View {
             }
             if let p { Text("Horaires vérifiés \(p.at.formatted(.relative(presentation: .named).locale(Locale(identifier: "fr_FR"))))" + (p.stale ? " · mise à jour indisponible" : "") + (p.partial ? " · liste incomplète" : "")).font(.caption).foregroundStyle(.tertiary).padding(.horizontal, 18) }
         }
-        .task(id: "\(cinema.id)|\(day)|\(retry)") {
+        .task(id: "\(cinema.id)|\(day)|\(retry)|\(maj)") {
             p = nil; err = nil
             do { let x = try await AlloCine.shared.programme(cinema.id, day, fresh: retry > 0); withAnimation(.snappy) { p = x } } catch is CancellationError {} catch { if !Task.isCancelled { err = error.localizedDescription } }
         }
@@ -236,6 +237,7 @@ struct Programmation: View {
 }
 struct CinemaView: View {
     let cinema: Cinema
+    @State private var maj = 0
     @Environment(Store.self) private var store
     var body: some View {
         ScrollView {
@@ -244,9 +246,10 @@ struct CinemaView: View {
                     CinemaLine(cinema: cinema)
                     Button("Itinéraire", systemImage: "arrow.triangle.turn.up.right.diamond.fill") { Plan.open(cinema) }.buttonStyle(.glass)
                 }.card().padding(.horizontal, 18)
-                Programmation(cinema: cinema)
+                Programmation(cinema: cinema, maj: maj)
             }.padding(.bottom, 40)
-        }.background(Ambient(path: nil)).navigationTitle(cinema.name).navigationBarTitleDisplayMode(.inline).scrollEdgeEffectStyle(.hard, for: .top)
+        }
+        .refreshable { await AlloCine.shared.rafraichir(cinema.id); maj += 1 }.background(Ambient(path: nil)).navigationTitle(cinema.name).navigationBarTitleDisplayMode(.inline).scrollEdgeEffectStyle(.hard, for: .top)
     }
 }
 enum Plan {
@@ -270,6 +273,7 @@ struct CineTab: View {
 }
 struct SeancesView: View {
     @Environment(Store.self) private var store
+    @State private var maj = 0
     @State private var sel: String?
     @State private var add = false
     var body: some View {
@@ -278,12 +282,13 @@ struct SeancesView: View {
                 if !store.upcoming.isEmpty { RailHead(title: "Mes prochaines séances", icon: "calendar"); RailScroll { ForEach(store.upcoming) { AgendaCard(item: $0).frame(width: 320) } } }
                 if let c = store.cinemas.first(where: { $0.id == sel }) ?? store.cinemas.first {
                     ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(store.cinemas) { x in Chip(text: x.name, on: x.id == c.id) { sel = x.id } } }.padding(.horizontal, 18) }.scrollIndicators(.hidden).scrollClipDisabled()
-                    Programmation(cinema: c).id(c.id).transition(.blurReplace)
+                    Programmation(cinema: c, maj: maj).id(c.id).transition(.blurReplace)
                 } else {
                     ContentUnavailableView { Label("Choisis tes cinémas", systemImage: "popcorn") } description: { Text("Leur programme s’affichera ici, avec les horaires et la réservation.") } actions: { Button("Ajouter un cinéma") { add = true }.buttonStyle(.glassProminent) }
                 }
             }.padding(.vertical, 12)
         }
+        .refreshable { for c in store.cinemas { await AlloCine.shared.rafraichir(c.id) }; maj += 1 }
         .background(Ambient(path: nil)).navigationTitle("Séances").scrollEdgeEffectStyle(.hard, for: .top)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Ajouter un cinéma", systemImage: "plus") { add = true } } }
         .sheet(isPresented: $add) { CinemaPicker() }

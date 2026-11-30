@@ -47,7 +47,7 @@ final class Tests: XCTestCase {
         let z = f.seances[0]
         XCTAssertEqual([z.version, z.url ?? "", z.day], ["VOST", "https://default", "2026-12-12"]); XCTAssertEqual(z.formats, ["IMAX"])
         XCTAssertEqual(AlloCine.day([f], "2026-12-12").count, 1); XCTAssertEqual(AlloCine.day([f], "2026-12-13")[0].seances[0].label, "Nuit du 12 au 13"); XCTAssertEqual(AlloCine.day([f], "2026-12-14").count, 0)
-        XCTAssertEqual(AlloCine.ttl("2026-11-24", Jour.local("2026-11-24T10:00")!), 86400); XCTAssertEqual(AlloCine.ttl("2026-11-25", Jour.local("2026-11-24T10:00")!), 6 * 3600); XCTAssertEqual(AlloCine.ttl("2026-12-02", Jour.local("2026-11-26T10:00")!), 14 * 3600)
+        XCTAssertEqual(AlloCine.ttl("2026-11-24", Jour.local("2026-11-24T10:00")!), 2 * 3600); XCTAssertEqual(AlloCine.ttl("2026-11-25", Jour.local("2026-11-24T10:00")!), 3 * 3600); XCTAssertEqual(AlloCine.ttl("2026-11-28", Jour.local("2026-11-26T10:00")!), 6 * 3600); XCTAssertEqual(AlloCine.ttl("2026-12-02", Jour.local("2026-11-26T10:00")!), 8 * 3600)
     }
     func testCinemas() { XCTAssertEqual(Salles.all.count, 2630); XCTAssertEqual(Salles.search("comoedia lyon", near: .init(latitude: 45.76, longitude: 4.83)).first?.id, "P3757") }
     func testBillets() {

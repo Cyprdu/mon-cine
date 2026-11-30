@@ -304,12 +304,17 @@ actor AlloCine {
     static let shared = AlloCine()
     private var recent: [Date] = [], pause = Date.distantPast, last = Date.distantPast, inflight: [String: Task<Programme, Error>] = [:]
 
+    private var force: [String: Date] = [:]
     var pauseFinie: Bool { pause < .now }
+    /// Tirer pour actualiser : les grilles de ce cinéma enregistrées avant maintenant sont relues
+    func rafraichir(_ id: String) { force[id] = .now }
     func programme(_ id: String, _ day: String, fresh: Bool = false) async throws -> Programme {
         let key = "ac2:\(id):\(day)"
         if TMDB.demo { return Demo.programme(id, day) }
         let old = Disk.read(key).flatMap { d in (try? JSONDecoder().decode(Programme.self, from: d.data)).map { ($0, d.age) } }
-        if let old, old.1 < (old.0.partial ? 600 : Self.ttl(day, .now)), !(fresh && old.1 > 1800) { return old.0 }
+        let vieux = force[id].map { old?.1 ?? 0 > Date.now.timeIntervalSince($0) } ?? false
+        let ttl = old.map { $0.0.partial ? 600 : $0.0.films.isEmpty ? min(3 * 3600, Self.ttl(day, .now)) : Self.ttl(day, .now) } ?? 0
+        if let old, old.1 < ttl, !vieux, !(fresh && old.1 > 600) { return old.0 }
         if let t = inflight[key] { return try await t.value }
         let t = Task { try await self.load(id, day) }
         inflight[key] = t
@@ -320,11 +325,13 @@ actor AlloCine {
             return p
         } catch { if var p = old?.0 { p.stale = true; return p }; throw error }
     }
-    /// Semaine de cinéma du mercredi au mardi : grilles en cours 24 h, suivantes 6 ou 14 h.
+    /// Semaine de cinéma du mercredi au mardi : aujourd’hui 2 h, reste de la semaine 6 h ;
+    /// la suivante 3 h du lundi au mercredi (les cinémas la publient alors), 8 h sinon.
     static func ttl(_ day: String, _ now: Date) -> Double {
         let dow = Jour.cal.component(.weekday, from: now) - 1            // 0 = dimanche
         let fin = Jour.shift(Jour.iso(now), (2 - dow + 7) % 7)
-        return (day <= fin ? 24 : (1...3).contains(dow) ? 6 : 14) * 3600
+        if day <= Jour.iso(now) { return 2 * 3600 }
+        return (day <= fin ? 6 : (1...3).contains(dow) ? 3 : 8) * 3600
     }
     private func page(_ id: String, _ day: String, _ n: Int) async throws -> J {
         let j = try await fetch("showtimes/theater-\(id)/d-\(day)/p-\(n)/")
