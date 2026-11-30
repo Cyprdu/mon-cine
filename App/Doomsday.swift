@@ -18,7 +18,10 @@ enum Doomsday {
     static func films() async -> [Film] {
         await withTaskGroup(of: (Int, Film?).self) { g in
             for (i, id) in ([Self.id] + liste).enumerated() {
-                g.addTask { (i, try? await TMDB.get((id < 0 ? "/tv/" : "/movie/") + String(abs(id)), ttl: 7 * 86400).flatMap(TMDB.film)) }
+                g.addTask {
+                    let j = try? await TMDB.get((id < 0 ? "/tv/" : "/movie/") + String(abs(id)), ttl: 7 * 86400)
+                    return (i, j.flatMap { TMDB.film($0) })
+                }
             }
             var out: [(Int, Film)] = []
             for await (i, f) in g { if let f { out.append((i, f)) } }
