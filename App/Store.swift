@@ -40,6 +40,9 @@ struct Backup: Codable { var saved: Saved, tickets: [Ticket] }
     static let shared = Store()
     var s = Saved() { didSet { save(s, "etat.json") } }
     var tickets: [Ticket] = [] { didSet { save(tickets, "billets.json") } }
+    /// Change à chaque actualisation des horaires demandée depuis une fiche
+    var maj = 0
+    func actualiser() { Disk.horaires = .now; maj += 1; Haptic.tap() }
     /// Le message s’efface seul : le minuteur vit ici, pas dans la vue, dont la tâche pouvait être annulée avant la fin
     var toast: String? { didSet { if toast != nil { effacer() } } }
     @ObservationIgnored private var minuteur: Task<Void, Never>?
@@ -126,14 +129,17 @@ struct Backup: Codable { var saved: Saved, tickets: [Ticket] }
     func usable(for a: AgendaItem) -> [Ticket] {
         tickets.filter { $0.usable(at: a.start) && freePlaces($0, except: a.id) > 0 }.sorted { ($0.until ?? .distantFuture) < ($1.until ?? .distantFuture) }
     }
-    func useOne(_ t: Ticket) {
+    func useOne(_ t: Ticket, pour a: AgendaItem? = nil) {
         guard let i = tickets.firstIndex(where: { $0.id == t.id }), tickets[i].left > 0 else { return }
         var x = tickets[i]; x.left -= 1; if x.left == 0 { x.usedAt = .now }
+        x.usages = (x.usages ?? []) + [Usage(film: a?.title ?? (x.prepaid ? "" : x.film), filmID: a?.filmID, cinema: a?.cinema.name ?? x.place, seance: a?.start ?? x.seance)]
         withAnimation(.bouncy) { tickets[i] = x }; Haptic.ok()
     }
-    func restore(_ t: Ticket) {
+    /// Rend une place ; avec `u`, celle de cette séance (réservation annulée)
+    func restore(_ t: Ticket, _ u: Usage? = nil) {
         guard let i = tickets.firstIndex(where: { $0.id == t.id }) else { return }
         var x = tickets[i]; x.left = min(x.total, x.left + 1); x.usedAt = nil
+        if var l = x.usages, !l.isEmpty { if let u, let k = l.firstIndex(where: { $0.id == u.id }) { l.remove(at: k) } else { l.removeLast() }; x.usages = l }
         withAnimation(.bouncy) { tickets[i] = x }; Haptic.tap()
     }
     func upsert(_ t: Ticket) { withAnimation(.bouncy) { if let i = tickets.firstIndex(where: { $0.id == t.id }) { tickets[i] = t } else { tickets.append(t) } } }

@@ -29,8 +29,11 @@ enum Disk {
     static func read(_ key: String) -> (data: Data, age: TimeInterval)? {
         let u = url(key)
         guard let d = try? Data(contentsOf: u), let m = try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate] as? Date else { return nil }
+        // Horaires enregistrés avant une actualisation demandée : périmés, gardés seulement en secours
+        if m < horaires, ["ac2:", "ac3:", "acv:", "srv:horaires"].contains(where: key.hasPrefix) { return (d, .infinity) }
         return (d, -m.timeIntervalSinceNow)
     }
+    nonisolated(unsafe) static var horaires = Date.distantPast
     static func write(_ key: String, _ d: Data) { try? d.write(to: url(key), options: .atomic) }
     static func purge(days: Double = 14) {
         for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {

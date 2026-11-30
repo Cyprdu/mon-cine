@@ -308,6 +308,7 @@ struct HomeView: View {
                     HStack(spacing: 8) { ForEach(Genre.allCases, id: \.self) { g in Chip(text: g.rawValue, on: g == genre) { current = nil; genre = g } } }
                         .frame(maxWidth: .infinity).padding(.top, -10).opacity(colle ? 0 : 1)
                 }
+                if Doomsday.actif && genre != .series { DoomsdayRail() }
                 LazyVStack(alignment: .leading, spacing: 30) {
                     let liste = RailDef.all(store).filter(visible)
                     ForEach(liste) { r in RailView(def: r, genre: genre).task { await acc.approche(r, liste, store) } }

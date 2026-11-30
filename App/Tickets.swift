@@ -125,6 +125,36 @@ enum Importer {
     }
 }
 
+/// Séances payées avec ce billet : chacune peut rendre sa place si la réservation est annulée
+struct Usages: View {
+    let t: Ticket
+    @Environment(Store.self) private var store
+    @State private var rendre: Usage?
+    var body: some View {
+        let l = (t.usages ?? []).reversed()
+        if !l.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(Array(l)) { u in
+                    HStack(spacing: 12) {
+                        Image(systemName: "film").font(.subheadline).foregroundStyle(.secondary).frame(width: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(u.film.isEmpty ? "Place utilisée" : u.film).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text([u.cinema, (u.seance ?? u.at).formatted(.dateTime.day().month(.wide).hour().minute().locale(Locale(identifier: "fr_FR")))].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Remettre") { rendre = u }.font(.footnote.weight(.semibold)).buttonStyle(.glass)
+                    }.padding(.horizontal, 14).padding(.vertical, 10)
+                    if u.id != l.last?.id { Divider().padding(.leading, 48) }
+                }
+            }
+            .surface()
+            .confirmationDialog("Remettre la place de « \(rendre?.film.isEmpty == false ? rendre!.film : "cette séance") » ?", isPresented: Binding { rendre != nil } set: { if !$0 { rendre = nil } }, titleVisibility: .visible) {
+                Button("Remettre une place") { if let u = rendre { store.restore(t, u); store.say("Place remise sur \(t.title)") }; rendre = nil }
+            } message: { Text("Pratique si la réservation a été annulée : la place redevient disponible.") }
+        }
+    }
+}
+
 // MARK: Carte
 struct Pass: View {
     let t: Ticket
@@ -227,8 +257,11 @@ struct TicketsView: View {
         if !l.isEmpty {
             Text(t).font(.title3.bold()).padding(.top, 8)
             ForEach(l) { x in
-                Button { Haptic.tap(); open = x } label: { Pass(t: x) }.buttonStyle(Press()).matchedTransitionSource(id: x.id, in: ns)
-                    .scrollTransition { v, p in v.scaleEffect(p.isIdentity ? 1 : 0.92).opacity(p.isIdentity ? 1 : 0.5).rotation3DEffect(.degrees(p.value * -14), axis: (1, 0, 0)) }
+                VStack(spacing: 8) {
+                    Button { Haptic.tap(); open = x } label: { Pass(t: x) }.buttonStyle(Press()).matchedTransitionSource(id: x.id, in: ns)
+                    Usages(t: x)
+                }
+                .scrollTransition { v, p in v.scaleEffect(p.isIdentity ? 1 : 0.92).opacity(p.isIdentity ? 1 : 0.5).rotation3DEffect(.degrees(p.value * -14), axis: (1, 0, 0)) }
             }
         }
     }
@@ -295,7 +328,8 @@ struct TicketSheet: View {
                         if let u = t.usedAt { LabeledContent("Utilisé le", value: Jour.fmt(u, "d MMMM yyyy")) }
                     }.card()
                     if !t.number.isEmpty { Button { UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: t.number]], options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(900)]); Haptic.ok(); store.say("Code copié") } label: { Label("Copier le code", systemImage: "doc.on.doc").frame(maxWidth: .infinity).frame(height: 32) }.buttonStyle(.glass) }
-                    if t.used || t.left < t.total { Button { store.restore(t) } label: { Text("Remettre une place").frame(maxWidth: .infinity).frame(height: 32) }.buttonStyle(.glass) }
+                    Usages(t: t)
+                    if t.used || t.left < t.total, (t.usages ?? []).isEmpty { Button { store.restore(t) } label: { Text("Remettre une place").frame(maxWidth: .infinity).frame(height: 32) }.buttonStyle(.glass) }
                     if !t.used { Button { use = true } label: { Text(t.total > 1 ? "Utiliser une place" : "Marquer comme utilisé").frame(maxWidth: .infinity).frame(height: 34).foregroundStyle(.black) }.buttonStyle(.glassProminent).tint(.or) }
                 }.padding(20)
             }

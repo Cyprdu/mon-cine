@@ -130,6 +130,7 @@ struct CinemasSeances: View {
         }
         .task(id: "\(day)|\(useMine)|\(wave)|\(retry)|\(store.cinemas.count)|\(pos.here?.latitude ?? 0)") { await load() }
         .onChange(of: day) { got = [:] }
+        .onChange(of: store.maj) { got = [:]; retry += 1 }
         .sheet(isPresented: $add) { CinemaPicker() }
     }
     private func load() async {
@@ -387,7 +388,7 @@ struct SeanceSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Label("Réservation terminée ?", systemImage: "ticket.fill").font(.headline)
                             Text("Si les codes ont été acceptés, retire les places utilisées. Sinon elles restent disponibles.").font(.subheadline).foregroundStyle(.secondary)
-                            Button { for t in mine { store.useOne(t) }; item.tickets = []; store.put(item); booked = false } label: { Text("Oui, places utilisées").frame(maxWidth: .infinity) }.buttonStyle(.glassProminent)
+                            Button { for t in mine { store.useOne(t, pour: item) }; item.tickets = []; store.put(item); booked = false } label: { Text("Oui, places utilisées").frame(maxWidth: .infinity) }.buttonStyle(.glassProminent)
                         }.card().transition(.blurReplace)
                     }
                     if !item.past {

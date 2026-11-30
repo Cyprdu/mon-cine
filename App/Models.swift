@@ -58,6 +58,14 @@ struct ACFilm: Codable, Hashable, Identifiable {
     var id: Int { movie }
 }
 struct Programme: Codable { var at = Date.now, partial = false, next: String?, films: [ACFilm] = [], stale = false }
+struct Usage: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var film = ""
+    var filmID: Int?
+    var cinema = ""
+    var seance: Date?
+    var at = Date.now
+}
 struct AgendaItem: Codable, Hashable, Identifiable {
     var id: String, filmID: Int?, title: String, poster: String?, cinema: Cinema, start: Date, end: Date
     var version: String, formats: [String], url: String?, tickets: [UUID] = []
@@ -104,6 +112,8 @@ struct Ticket: Codable, Hashable, Identifiable {
     var added = Date.now
     var film = "", place = "", seat = ""
     var seance: Date?
+    /// Places retirées, une par séance : on retrouve le film pour la rendre si la réservation est annulée
+    var usages: [Usage]?
     var used: Bool { usedAt != nil || left <= 0 }
     func expired(at d: Date = .now) -> Bool { until.map { Jour.iso($0) < Jour.iso(d) } ?? false }
     func usable(at d: Date) -> Bool { prepaid && !used && !expired(at: d) }

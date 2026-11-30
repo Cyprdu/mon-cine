@@ -36,6 +36,7 @@ struct FilmView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header
+                    if Doomsday.concerne(f.id) { DoomsdayBande(film: f) }
                     actions(proxy)
                     if let err { Note(text: err) { Task { await load() } }.padding(.horizontal, 18) }
                     if let t = d?.tagline, !t.isEmpty { Text(t).font(.headline).foregroundStyle(.white.opacity(0.75)).padding(.horizontal, 18) }
@@ -74,6 +75,8 @@ struct FilmView: View {
                     }
                 }.padding(.bottom, 40)
             }
+            .refreshable { store.actualiser() }
+            .tint(Doomsday.concerne(film.id) ? Doomsday.vert : nil)
             .ignoresSafeArea(edges: .top).scrollEdgeEffectHidden(!past, for: .top)
             .background(Color.fond)
             .onScrollPhaseChange { _, p in if p != .idle { stop() } }

@@ -445,6 +445,8 @@ struct FilmSeances: View {
         } }
     }
     private var villes: [(Ville, Double)] { Salles.triees((reprise?.lieux).flatMap { $0.isEmpty ? nil : $0 } ?? sup, pos.best) }
+    /// Villes proposées d’emblée : celles à moins de 120 km, sinon les trois plus proches
+    private var chips: [(Ville, Double)] { let p = villes.filter { $0.1 < 120 }; return Array((p.isEmpty ? villes : p).prefix(p.isEmpty ? 3 : 8)) }
     var body: some View {
         let shown = toutes.map { ($0.cinema, garde($0.seances, ver)) }.filter { !$0.1.isEmpty }.sorted { (store.isCinema($0.0.id) ? 0 : 1, Salles.km($0.0, pos.best)) < (store.isCinema($1.0.id) ? 0 : 1, Salles.km($1.0, pos.best)) }
         let known = lieu?.dates ?? []
@@ -455,11 +457,17 @@ struct FilmSeances: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         if villes.isEmpty { Chip(text: lieu?.nom ?? "Autour de moi", icon: "location.fill") { pick = true } }
-                        ForEach(villes.prefix(12), id: \.0.loc) { v, k in Chip(text: v.nom + (k < 900 ? " · \(Int(k.rounded())) km" : ""), on: lieu?.loc == v.loc) { choisir(v) } }
-                        if villes.count > 12 { Chip(text: "Toutes", icon: "list.bullet") { tout = true } }
+                        ForEach(chips, id: \.0.loc) { v, k in Chip(text: v.nom + (k < 900 ? " · \(Int(k.rounded())) km" : ""), on: lieu?.loc == v.loc) { choisir(v) } }
+                        if let l = lieu, !chips.contains(where: { $0.0.loc == l.loc }), !villes.isEmpty { Chip(text: l.nom, on: true) {} }
+                        if villes.count > chips.count { Chip(text: "Toutes les villes · \(villes.count)", icon: "list.bullet") { tout = true } }
                     }.padding(.horizontal, 18)
                 }.scrollIndicators(.hidden).scrollClipDisabled()
-                HStack(spacing: 8) { Chip(text: "Tout", on: ver.isEmpty) { ver = "" }; Chip(text: "VF", on: ver == "VF") { ver = "VF" }; Chip(text: "VO", on: ver == "VO") { ver = "VO" } }.padding(.horizontal, 18)
+                HStack(spacing: 8) {
+                    Chip(text: "Tout", on: ver.isEmpty) { ver = "" }; Chip(text: "VF", on: ver == "VF") { ver = "VF" }; Chip(text: "VO", on: ver == "VO") { ver = "VO" }
+                    Spacer()
+                    Button { store.actualiser() } label: { Image(systemName: "arrow.clockwise").font(.subheadline.weight(.semibold)).frame(width: 36, height: 36) }
+                        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).disabled(busy).accessibilityLabel("Actualiser les horaires")
+                }.padding(.horizontal, 18)
                 ForEach(shown, id: \.0.id) { c, s in
                     VStack(alignment: .leading, spacing: 12) {
                         NavigationLink(value: Route.cinema(c)) { CinemaLine(cinema: c) }.buttonStyle(.plain).disabled(c.id.hasPrefix("ind-")).padding(.horizontal, 14)
@@ -474,7 +482,7 @@ struct FilmSeances: View {
                         if let n = next, n > day { Button("Voir \(Jour.jolie(n, long: true).lowercased())") { day = n }.buttonStyle(.glass) }
                     }.frame(maxWidth: .infinity).card().padding(.horizontal, 18)
                 }
-                if ancien && looked && !(villes.isEmpty && base.isEmpty) { LieuxRessortie(film: film, acs: acs, runtime: runtime, base: base, villes: villes, pres: !shown.isEmpty) }
+                if ancien && looked && !(villes.isEmpty && base.isEmpty) { LieuxRessortie(film: film, acs: acs, runtime: runtime, base: base, villes: villes, pres: !shown.isEmpty) { tout = true } }
             }
         }
         .task(id: reprise) {
@@ -484,12 +492,34 @@ struct FilmSeances: View {
             if lieu == nil { if let v = villes.first?.0 { choisir(v) } else { await ici() } }
             looked = true
         }
-        .task(id: "\(acs)|\(lieu?.loc ?? 0)|\(day)|\(retry)|\(looked)") { await load() }
+        .task(id: "\(acs)|\(lieu?.loc ?? 0)|\(day)|\(retry)|\(looked)|\(store.maj)") { await load() }
+        .onChange(of: store.maj) { Task { base = await Registre.shared.horaires(film, ac, runtime) } }
         .sheet(isPresented: $pick) { CityPicker { n, _ in Task { if let i = try? await AlloCine.shared.lieu(n) { auto = true; lieu = Ville(loc: i, nom: n, n: 0, dates: []) } } } }
         .sheet(isPresented: $tout) {
             NavigationStack {
-                List(villes, id: \.0.loc) { v, k in Button { choisir(v); tout = false } label: { LabeledContent(v.nom + (k < 900 ? " · \(Int(k.rounded())) km" : ""), value: v.dates.first.map { Jour.jolie($0) } ?? "") } }
-                    .navigationTitle("Où il ressort").navigationBarTitleDisplayMode(.inline)
+                List {
+                    ForEach([("Près de toi", 0.0, 60.0), ("Dans la région", 60.0, 200.0), ("Ailleurs en France", 200.0, .infinity)], id: \.0) { t, a, b in
+                        let l = villes.filter { $0.1 >= a && $0.1 < b }
+                        if !l.isEmpty {
+                            Section(t) {
+                                ForEach(l, id: \.0.loc) { v, k in
+                                    Button { choisir(v); tout = false } label: {
+                                        HStack {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(v.nom).font(.body.weight(.semibold))
+                                                Text(["\(v.n) cinéma\(v.n > 1 ? "s" : "")", k < 900 ? "\(Int(k.rounded())) km" : nil].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            if let d = v.dates.first { Text("dès " + Jour.jolie(d).lowercased()).font(.caption.weight(.semibold)).foregroundStyle(Color.or) }
+                                            if lieu?.loc == v.loc { Image(systemName: "checkmark").foregroundStyle(Color.or) }
+                                        }.contentShape(.rect)
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("\(villes.count) villes").navigationBarTitleDisplayMode(.inline)
             }.presentationDetents([.medium, .large])
         }
     }
@@ -559,6 +589,7 @@ struct FilmSeances: View {
 struct LieuxRessortie: View {
     let film: Film, acs: [Int], runtime: Int?, base: [Pres.Row], villes: [(Ville, Double)]
     var pres = false
+    var listeVilles: () -> Void = {}
     @Environment(Store.self) private var store
     @Environment(Position.self) private var pos
     @Environment(\.openURL) private var openURL
@@ -571,36 +602,40 @@ struct LieuxRessortie: View {
             .sorted { Salles.km($0.0, pos.best) < Salles.km($1.0, pos.best) }
     }
     private func couverte(_ v: Ville) -> Bool { lues.contains(v.loc) || cinemas.contains { Match.plat($0.0.city) == Match.plat(v.base) } }
+    /// Seuls les cinémas à portée sont listés ; le reste de la France tient dans la liste des villes
+    private static let portee = 150.0
     var body: some View {
-        let l = cinemas, reste = villes.filter { !couverte($0.0) }
+        let l = cinemas.filter { Salles.km($0.0, pos.best) < Self.portee }, loin = villes.filter { $0.1 >= Self.portee }.count
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("Où il ressort").font(.title3.bold()); Spacer(); if !l.isEmpty { Text("\(l.count) cinéma\(l.count > 1 ? "s" : "")").font(.subheadline).foregroundStyle(.secondary) } }
-            VStack(spacing: 0) {
-                ForEach(Array((tout ? l : Array(l.prefix(6))).enumerated()), id: \.element.0.id) { i, x in
-                    if i > 0 { Divider().opacity(0.3) }
-                    ligne(x.0, x.1)
-                }
-                if l.count > 6 { Button(tout ? "Réduire" : "Voir les \(l.count) cinémas") { Haptic.tap(); withAnimation(.snappy) { tout.toggle() } }.font(.subheadline.weight(.semibold)).padding(14) }
-            }.surface()
-            if !reste.isEmpty {
-                Text(l.isEmpty ? "Villes où il passe" : "Autres villes").font(.headline)
+            if !l.isEmpty {
+                HStack { Text("Cinémas près de toi").font(.title3.bold()); Spacer(); Text("\(l.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 VStack(spacing: 0) {
-                    ForEach(tout || l.isEmpty ? reste : Array(reste.prefix(8)), id: \.0.loc) { v, k in
-                        Button { Task { await lire(v) } } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) { Text(v.nom).font(.subheadline.weight(.semibold)); Text(["\(v.n) cinéma\(v.n > 1 ? "s" : "")", k < 900 ? "\(Int(k.rounded())) km" : nil, v.dates.first.map { "dès " + Jour.jolie($0).lowercased() }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
-                                Spacer()
-                                if enCours.contains(v.loc) { ProgressView() } else { Text("Voir").font(.caption.weight(.semibold)).foregroundStyle(Color.or) }
-                            }.padding(14).contentShape(.rect)
-                        }.buttonStyle(.plain)
+                    ForEach(Array((tout ? l : Array(l.prefix(5))).enumerated()), id: \.element.0.id) { i, x in
+                        if i > 0 { Divider().opacity(0.3) }
+                        ligne(x.0, x.1)
                     }
-                    if !tout && !l.isEmpty && reste.count > 8 { Button("Voir les \(reste.count) villes") { Haptic.tap(); withAnimation(.snappy) { tout = true } }.font(.subheadline.weight(.semibold)).padding(14) }
+                    if l.count > 5 { Button(tout ? "Réduire" : "Voir les \(l.count) cinémas") { Haptic.tap(); withAnimation(.snappy) { tout.toggle() } }.font(.subheadline.weight(.semibold)).padding(14) }
                 }.surface()
+            } else if villes.contains(where: { $0.1 < Self.portee }) && !enCours.isEmpty {
+                HStack(spacing: 10) { ProgressView(); Text("Recherche des cinémas proches…").font(.subheadline).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).card()
+            }
+            if villes.count > 1 || loin > 0 {
+                Button { Haptic.tap(); listeVilles() } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "map").font(.title3).foregroundStyle(Color.or).frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ressort dans \(villes.count) ville\(villes.count > 1 ? "s" : "")").font(.subheadline.weight(.semibold))
+                            Text(loin > 0 ? "dont \(loin) à plus de \(Int(Self.portee)) km" : "toutes à moins de \(Int(Self.portee)) km").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }.padding(14).contentShape(.rect)
+                }.buttonStyle(.plain).surface()
             }
         }.padding(.horizontal, 18).padding(.top, 8)
         .task(id: "\(acs)|\(villes.count)|\(base.count)|\(pres)") {
-            // Rien autour : les adresses des villes les plus proches se chargent seules
-            for (v, _) in villes.filter({ !couverte($0.0) }).prefix(pres ? 1 : 5) { if Task.isCancelled { return }; await lire(v) }
+            // Adresses des cinémas des villes proches seulement
+            for (v, _) in villes.filter({ $0.1 < Self.portee && !couverte($0.0) }).prefix(pres ? 1 : 3) { if Task.isCancelled { return }; await lire(v) }
         }
     }
     private func ligne(_ c: Cinema, _ d: Date) -> some View {
