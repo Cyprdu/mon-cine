@@ -309,6 +309,8 @@ actor AlloCine {
 
     private var force: [String: Date] = [:]
     var pauseFinie: Bool { pause < .now }
+    /// Affiches propres à une reprise, en meilleure définition que celle d’AlloCiné
+    static let affiches: [Int: String] = [1000055612: "/jITk997NVbAfDoiqCPS998v8JDo.jpg"]
     /// Tirer pour actualiser : les grilles de ce cinéma enregistrées avant maintenant sont relues
     func rafraichir(_ id: String) { force[id] = .now }
     func programme(_ id: String, _ day: String, fresh: Bool = false) async throws -> Programme {
@@ -406,7 +408,7 @@ actor AlloCine {
         for (g, l) in ((x["showtimes"] as? J) ?? [:]).sorted(by: { ($0.key.contains("_") ? 0 : 1, $0.key) < ($1.key.contains("_") ? 0 : 1, $1.key) }) {
             for s in l as? [J] ?? [] { if let z = seance(s, g, runtime), seen.insert(z.id).inserted { seances.append(z) } }
         }
-        let p = (m["poster"] as? J)?["url"] as? String
+        let p = Self.affiches[id] ?? (m["poster"] as? J)?["url"] as? String
         return ACFilm(movie: id, title: m["title"] as? String ?? "Film", original: m["originalTitle"] as? String ?? "", years: Array(Set(([py].compactMap { $0 }) + rel)), year: py, runtime: runtime,
                       genres: ((m["genres"] as? [J]) ?? []).compactMap { $0["translate"] as? String },
                       director: credits.filter { ($0["position"] as? J)?["name"] as? String == "DIRECTOR" }.compactMap { c in (c["person"] as? J).map { p in [p["firstName"] as? String, p["lastName"] as? String].compactMap { $0 }.joined(separator: " ") } }.joined(separator: ", "),

@@ -389,7 +389,14 @@ extension AlloCine {
         }
         let l = Array(out.values)
         if let d = try? JSONEncoder().encode(l) { Disk.write(key, d) }
+        if let m = h.firstMatch(of: /<title>\s*Séances du film (.+?) - AlloCiné/) {
+            Disk.write("act:\(movie)", Data(String(m.1).replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#039;", with: "'").replacingOccurrences(of: "&amp;", with: "&").utf8))
+        }
         return l
+    }
+    func titre(_ movie: Int) async -> String? {
+        if Disk.read("act:\(movie)") == nil { _ = await villes(movie) }
+        return Disk.read("act:\(movie)").flatMap { String(data: $0.data, encoding: .utf8) }
     }
     func lieu(_ nom: String) async throws -> Int? {
         let key = "acl:" + nom
@@ -422,6 +429,7 @@ struct FilmSeances: View {
     @State private var tout = false
     @State private var base: [Pres.Row] = []
     @State private var sup: [Ville] = []
+    @State private var noms: [Int: String] = [:]
     private var ancien: Bool { Affiche.old(film) }
     /// Fiche AlloCiné du film, puis celles de ses autres versions
     private var acs: [Int] {
@@ -488,7 +496,11 @@ struct FilmSeances: View {
         .task(id: reprise) {
             ac = await Registre.shared.allocine(film, original)
             base = await Registre.shared.horaires(film, ac, runtime)
-            if ancien, reprise?.lieux.isEmpty ?? true, let a = acs.first { sup = Reprise(villes: await AlloCine.shared.villes(a)).lieux }
+            if ancien, reprise?.lieux.isEmpty ?? true, !acs.isEmpty {
+                var l: [Ville] = []
+                for a in acs.prefix(3) { l += await AlloCine.shared.villes(a) }
+                sup = Reprise(villes: l).lieux
+            }
             if lieu == nil { if let v = villes.first?.0 { choisir(v) } else { await ici() } }
             looked = true
         }
@@ -548,11 +560,12 @@ struct FilmSeances: View {
             // Ses cinémas d’abord : une version longue y porte parfois une autre fiche
             var deja: [Pres.Row] = []
             if ancien {
-                for c in store.cinemas.prefix(3) where Match.plat(c.city) == Match.plat(v.base) || Salles.km(v.base, .init(latitude: c.lat, longitude: c.lon)) < 25 {
+                for c in store.cinemas.prefix(5) where Match.plat(c.city) == Match.plat(v.base) || Salles.km(v.base, .init(latitude: c.lat, longitude: c.lon)) < 25 || Salles.km(c, pos.best) < 40 {
                     for f in (try? await AlloCine.shared.programme(c.id, day))?.films ?? [] where Match.same(title: film.title, original: original, year: Int(film.year), f) {
-                        let longue = Match.plat(f.title).contains("version longue")
-                        if longue { Alias.noter(film.id, f.movie) }
-                        deja = Pres.fusion(deja, [.init(cinema: c, seances: f.seances.map { var s = $0; if longue && s.label.isEmpty { s.label = "Version longue" }; return s })])
+                        let nom = Match.etiquette(f.title, duree: f.runtime, normale: runtime)
+                        if nom != nil || (ac != nil && f.movie != ac) { Alias.noter(film.id, f.movie) }
+                        if let nom { noms[f.movie] = nom }
+                        deja = Pres.fusion(deja, [.init(cinema: c, seances: f.seances.map { var s = $0; if let nom, s.label.isEmpty { s.label = nom }; return s })])
                     }
                 }
                 if Task.isCancelled { return }
@@ -564,6 +577,9 @@ struct FilmSeances: View {
                 do {
                     var p = try await AlloCine.shared.pres(ac, v.loc, day, runtime: runtime)
                     if Task.isCancelled { return }
+                    var nom = noms[ac]
+                    if nom == nil, ac != acs.first, let t = await AlloCine.shared.titre(ac) { nom = Match.etiquette(t, duree: nil, normale: nil) }
+                    if let nom { noms[ac] = nom; p.rows = p.rows.map { r in var r = r; r.seances = r.seances.map { var s = $0; if s.label.isEmpty { s.label = nom }; return s }; return r } }
                     toutes = Pres.fusion(toutes, p.rows)
                     if let n = p.next, n > day { suite = min(suite ?? n, n) }
                     var n = 2
@@ -571,6 +587,7 @@ struct FilmSeances: View {
                         let total = p.pages
                         p = try await AlloCine.shared.pres(ac, v.loc, day, page: n, runtime: runtime)
                         if Task.isCancelled { return }
+                        if let nom = noms[ac] { p.rows = p.rows.map { r in var r = r; r.seances = r.seances.map { var s = $0; if s.label.isEmpty { s.label = nom }; return s }; return r } }
                         toutes = Pres.fusion(toutes, p.rows)
                         p.pages = total; n += 1
                     }

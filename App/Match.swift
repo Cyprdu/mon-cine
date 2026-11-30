@@ -44,6 +44,14 @@ enum Match {
         }
         return false
     }
+    /// Nom d’une version à afficher sur ses séances : mot entre guillemets, version longue ou durée plus longue
+    static func etiquette(_ titre: String, duree: Int?, normale: Int?) -> String? {
+        var plus = ""
+        if let d = duree, let n = normale, d > n + 5 { plus = " · " + Jour.duree(d) }
+        if let m = titre.firstMatch(of: /["“«]\s*([^"”»]{1,30}?)\s*["”»]/) { return "Version « \(m.1) »" + plus }
+        if plat(titre).contains("version longue") { return "Version longue" + plus }
+        return plus.isEmpty ? nil : "Version longue" + plus
+    }
     /// Autre version d’une œuvre déjà connue : sa fiche AlloCiné porte souvent une autre année
     static func version(_ t: String) -> Bool {
         plat(t).range(of: "\\b(version (longue|restaure\\w*|integrale|remast\\w*|inedite|extended|noir et blanc|du realisateur)|directors? cut|director s cut|extended|final cut|remaster\\w*|restaure\\w*|anniversaire|anniversary|reprise|ressortie|4k|\\d+ ans)\\b", options: .regularExpression) != nil
