@@ -36,7 +36,7 @@ struct FilmView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header
-                    if Doomsday.concerne(f.id) { DoomsdayBande(film: f) }
+                    if Doomsday.concerne(f.id) { Parcours(film: f) }
                     actions(proxy)
                     if let err { Note(text: err) { Task { await load() } }.padding(.horizontal, 18) }
                     if let t = d?.tagline, !t.isEmpty { Text(t).font(.headline).foregroundStyle(.white.opacity(0.75)).padding(.horizontal, 18) }
@@ -76,7 +76,7 @@ struct FilmView: View {
                 }.padding(.bottom, 40)
             }
             .refreshable { store.actualiser() }
-            .tint(Doomsday.concerne(film.id) ? Doomsday.vert : nil)
+            .tint(Doomsday.concerne(film.id) ? Doomsday.accent : nil)
             .ignoresSafeArea(edges: .top).scrollEdgeEffectHidden(!past, for: .top)
             .background(Color.fond)
             .onScrollPhaseChange { _, p in if p != .idle { stop() } }
@@ -123,6 +123,7 @@ struct FilmView: View {
                 if reissue { Ressortie() }
                 if let l = d?.logo { Pic(url: TMDB.img(l, 500), mode: .fit) { Text(f.title).font(.largeTitle.bold()) }.frame(maxWidth: 290, maxHeight: 110).shadow(color: .black.opacity(0.5), radius: 10).accessibilityElement().accessibilityLabel(f.title).accessibilityAddTraits(.isHeader) }
                 else if ready { Text(f.title).font(.system(size: 34, weight: .heavy, design: .rounded)).multilineTextAlignment(.center).minimumScaleFactor(0.6).lineLimit(3).shadow(color: .black.opacity(0.6), radius: 10).accessibilityAddTraits(.isHeader) }
+                if f.id == Doomsday.id { ChronoTitre(taille: 26).padding(.vertical, 6) }
                 Text([f.upcoming ? "Sortie le " + Jour.jolie(f.release) : f.year, d.flatMap { $0.saisons.isEmpty ? nil : "\($0.saisons.count) saison\($0.saisons.count > 1 ? "s" : "")" + ($0.fini ? "" : ", en cours") }, d?.runtime.map(Jour.duree), d?.genres.prefix(2).joined(separator: ", ")].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.center)
                 HStack(spacing: 8) {
                     if let n = f.sur5 { Badge(text: n + " / 5", icon: "person.3.fill") }
