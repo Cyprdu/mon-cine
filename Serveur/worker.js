@@ -101,7 +101,7 @@ async function lire(e, f) {
   if (h === null) return;
   const l = villes(h), st = [f.alias ? e.DB.prepare("update trouves set lu=? where ac=?").bind(now(), f.ac) : e.DB.prepare("update films set lu=? where tmdb=?").bind(now(), f.tmdb)];
   st.push(e.DB.prepare(l.length ? `delete from villes where ac=? and loc not in (${l.map(x => +x.id).join(",")})` : "delete from villes where ac=?").bind(f.ac));
-  for (const x of l) st.push(e.DB.prepare("insert into villes(ac,loc,nom,n) values(?,?,?,?) on conflict(ac,loc) do update set nom=excluded.nom,n=excluded.n").bind(f.ac, x.id, x.nom, x.n));
+  for (const x of l) st.push(e.DB.prepare("insert into villes(ac,loc,nom,n) values(?,?,?,?) on conflict(ac,loc) do update set nom=excluded.nom,n=excluded.n where villes.nom is not excluded.nom or villes.n is not excluded.n").bind(f.ac, x.id, x.nom, x.n));
   await e.DB.batch(st);
 }
 const OK = "(jw>?1-172800 or suivi>?1-3456000 or cine>?1-1209600)";
@@ -142,7 +142,7 @@ async function salle(e) {
   ]);
   return true;
 }
-/** Programmation des indépendants : tout le fichier, cinq cents lignes par passage, chaque nuit */
+/** Programmation des indépendants : tout le fichier, cinq cents lignes par passage, chaque nuit ; seules les séances nouvelles ou changées sont écrites */
 async function independants(e) {
   const t = now(), champs = "showid,cineid,cinenom,cineville,cineadresse,cinecp,_coords.lat,_coords.lon,filmtitle,filmposter,filmversion,showstart,showurl,_donnees_imdb.id";
   let u = await get(e, "ind_url"), debut = +(await get(e, "ind_debut") || 0);
@@ -158,10 +158,11 @@ async function independants(e) {
     select json_extract(value,'$.cineid')||'-'||json_extract(value,'$.showid'),json_extract(value,'$."_donnees_imdb.id"'),json_extract(value,'$.filmtitle'),json_extract(value,'$.cineid'),json_extract(value,'$.cinenom'),json_extract(value,'$.cineville'),
     coalesce(json_extract(value,'$.cineadresse'),'')||' '||coalesce(json_extract(value,'$.cinecp'),''),json_extract(value,'$."_coords.lat"'),json_extract(value,'$."_coords.lon"'),substr(json_extract(value,'$.showstart'),1,16),json_extract(value,'$.filmversion'),json_extract(value,'$.showurl'),json_extract(value,'$.filmposter'),?2
     from json_each(?1,'$.results') where json_extract(value,'$.cineid') is not null and json_extract(value,'$.showid') is not null and json_extract(value,'$.showstart')>=?3
-    on conflict(id) do update set tmdb=excluded.tmdb,debut=excluded.debut,version=excluded.version,url=excluded.url,vu=excluded.vu`).bind(b, t, today()).run();
+    on conflict(id) do update set tmdb=excluded.tmdb,debut=excluded.debut,version=excluded.version,url=excluded.url,vu=excluded.vu
+    where ind.tmdb is not excluded.tmdb or ind.debut is not excluded.debut or ind.version is not excluded.version or ind.url is not excluded.url`).bind(b, t, today()).run();
   if (n && new URL(n[1]).host === "datacinesindes.fr") await put(e, "ind_url", n[1].replace(/\\u0026/g, "&"));
   else await e.DB.batch([
-    e.DB.prepare("delete from etat where k='ind_url'"), e.DB.prepare("delete from ind where vu<?").bind(debut),
+    e.DB.prepare("delete from etat where k='ind_url'"), e.DB.prepare("delete from ind where debut<?").bind(today()),
     e.DB.prepare("insert or ignore into tmeta(tmdb,titre,affiche) select tmdb,max(titre),max(affiche) from ind where tmdb is not null group by tmdb"),
     e.DB.prepare("update films set cine=?1 where tmdb in (select i.tmdb from ind i join tmeta m on m.tmdb=i.tmdb where m.sortie<>'' and m.sortie<=?2)").bind(t, VIEUX()),
   ]);
